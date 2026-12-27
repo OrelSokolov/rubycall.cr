@@ -101,17 +101,28 @@ jobs:
       - name: Import library ruby.lib from libruby DLL
         shell: pwsh
         run: |
-          $bindir = ruby -rrbconfig -e "print RbConfig::CONFIG['bindir']"
-          $bindir = "$bindir" -replace '/', '\'
-          Write-Host "bindir=$bindir"
-          $dll = Get-ChildItem "$bindir\x64-ucrt-ruby*.dll" | Select-Object -First 1
+          # ruby.exe из PATH — надёжный источник: x64-ucrt-ruby*.dll лежит
+          # в том же bin-каталоге RubyInstaller
+          $rubyExe = (Get-Command ruby -ErrorAction Stop).Source
+          $bindir = Split-Path $rubyExe -Parent
+          Write-Host "ruby: $rubyExe"
+          Write-Host "bindir(RbConfig): $(ruby -rrbconfig -e "print RbConfig::CONFIG['bindir']" 2>$null)"
+
+          $dll = Get-ChildItem -Path $bindir -Filter "x64-ucrt-ruby*.dll" -ErrorAction SilentlyContinue |
+            Select-Object -First 1
           if (-not $dll) {
-            Get-ChildItem "$bindir" -Filter *.dll | ForEach-Object { Write-Host "  dll: $($_.Name)" }
+            Get-ChildItem -Path $bindir -Filter *.dll -ErrorAction SilentlyContinue |
+              ForEach-Object { Write-Host "  dll: $($_.Name)" }
             throw "libruby DLL not found in $bindir"
           }
           Write-Host "libruby: $($dll.FullName)"
 
-          $names = dumpbin /exports $dll.FullName | ForEach-Object {
+          $dump = dumpbin /exports $dll.FullName
+          if ($LASTEXITCODE -ne 0) {
+            $dump | ForEach-Object { Write-Host $_ }
+            throw "dumpbin failed with exit $LASTEXITCODE"
+          }
+          $names = $dump | ForEach-Object {
             if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)\s*$') { $Matches[1] }
           }
           Write-Host "exports parsed: $(@($names).Count)"
