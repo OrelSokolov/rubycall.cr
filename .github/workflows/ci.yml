@@ -102,12 +102,19 @@ jobs:
         shell: pwsh
         run: |
           $bindir = ruby -rrbconfig -e "print RbConfig::CONFIG['bindir']"
+          $bindir = "$bindir" -replace '/', '\'
+          Write-Host "bindir=$bindir"
           $dll = Get-ChildItem "$bindir\x64-ucrt-ruby*.dll" | Select-Object -First 1
-          if (-not $dll) { throw "libruby DLL not found in $bindir" }
+          if (-not $dll) {
+            Get-ChildItem "$bindir" -Filter *.dll | ForEach-Object { Write-Host "  dll: $($_.Name)" }
+            throw "libruby DLL not found in $bindir"
+          }
+          Write-Host "libruby: $($dll.FullName)"
 
           $names = dumpbin /exports $dll.FullName | ForEach-Object {
             if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)\s*$') { $Matches[1] }
           }
+          Write-Host "exports parsed: $(@($names).Count)"
           if (-not $names) { throw "no exports parsed from $($dll.FullName)" }
 
           # rb_c*/rb_m*/rb_e* — глобальные VALUE (данные), остальное — функции;
@@ -118,6 +125,8 @@ jobs:
 
           New-Item -ItemType Directory -Force win-lib | Out-Null
           lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib
+          if ($LASTEXITCODE -ne 0) { throw "lib failed with exit $LASTEXITCODE" }
+          Write-Host "ruby.lib: $((Get-Item win-lib\ruby.lib).Length) bytes"
 
       - name: Versions
         shell: pwsh

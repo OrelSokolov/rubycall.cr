@@ -29,7 +29,9 @@ end
 # может не находиться (например, brew не линкует pkgconfig), хотя сборка
 # через @[Link(pkg_config:)] работает и без него (fallback на -lruby).
 def expected_libruby_version : String
-  `ruby -e 'print RUBY_VERSION'`.strip
+  # двойные кавычки: бэктик Crystal на Windows идёт через cmd.exe,
+  # одинарные кавычки там не сворачиваются
+  `ruby -e "print RUBY_VERSION"`.strip
 end
 
 describe "RubyCall oracle" do
