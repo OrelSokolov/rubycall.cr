@@ -101,43 +101,48 @@ jobs:
       - name: Import library ruby.lib from libruby DLL
         shell: pwsh
         run: |
-          # ruby.exe из PATH — надёжный источник: x64-ucrt-ruby*.dll лежит
-          # в том же bin-каталоге RubyInstaller
-          $rubyExe = (Get-Command ruby -ErrorAction Stop).Source
-          $bindir = Split-Path $rubyExe -Parent
-          Write-Host "ruby: $rubyExe"
-          Write-Host "bindir(RbConfig): $(ruby -rrbconfig -e "print RbConfig::CONFIG['bindir']" 2>$null)"
+          # Diagnostics are emitted as ##[error] lines: GitHub turns them
+          # into run annotations (visible without login), so a failure is
+          # diagnosable from the run summary alone.
+          $rubyExe = $null
+          try { $rubyExe = (Get-Command ruby -ErrorAction Stop).Source } catch {}
+          Write-Host "##[error]DIAG ruby=[$rubyExe] PATH=[$env:PATH]"
+          if (-not $rubyExe) { throw "ruby not found on PATH" }
 
+          $bindir = Split-Path $rubyExe -Parent
           $dll = Get-ChildItem -Path $bindir -Filter "x64-ucrt-ruby*.dll" -ErrorAction SilentlyContinue |
             Select-Object -First 1
+          Write-Host "##[error]DIAG bindir=[$bindir] dll=[$($dll.FullName)]"
           if (-not $dll) {
-            Get-ChildItem -Path $bindir -Filter *.dll -ErrorAction SilentlyContinue |
-              ForEach-Object { Write-Host "  dll: $($_.Name)" }
+            $listing = (Get-ChildItem -Path $bindir -Filter *.dll -ErrorAction SilentlyContinue |
+              ForEach-Object { $_.Name }) -join ", "
+            Write-Host "##[error]DIAG dlls-in-bin=[$listing]"
             throw "libruby DLL not found in $bindir"
           }
-          Write-Host "libruby: $($dll.FullName)"
 
           $dump = dumpbin /exports $dll.FullName
-          if ($LASTEXITCODE -ne 0) {
-            $dump | ForEach-Object { Write-Host $_ }
-            throw "dumpbin failed with exit $LASTEXITCODE"
-          }
+          $dumpExit = $LASTEXITCODE
           $names = $dump | ForEach-Object {
             if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)\s*$') { $Matches[1] }
           }
-          Write-Host "exports parsed: $(@($names).Count)"
+          Write-Host "##[error]DIAG dumpbinExit=[$dumpExit] exports=[$(@($names).Count)]"
+          if ($dumpExit -ne 0) {
+            ($dump | Select-Object -First 40) | ForEach-Object { Write-Host $_ }
+            throw "dumpbin failed with exit $dumpExit"
+          }
           if (-not $names) { throw "no exports parsed from $($dll.FullName)" }
 
-          # rb_c*/rb_m*/rb_e* — глобальные VALUE (данные), остальное — функции;
-          # без DATA линковщик считает адрес импортом кода и читает мусор.
+          # rb_c*/rb_m*/rb_e* are global VALUEs (data); the rest are functions.
+          # Without DATA the linker treats their address as a code import.
           $def = @("LIBRARY $($dll.BaseName)", "EXPORTS") +
                  ($names | ForEach-Object { if ($_ -match '^rb_[cme]_?[A-Z]') { "$_ DATA" } else { $_ } })
           Set-Content -Path ruby.def -Value $def -Encoding ascii
 
           New-Item -ItemType Directory -Force win-lib | Out-Null
           lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib
+          Write-Host "##[error]DIAG libExit=[$LASTEXITCODE]"
           if ($LASTEXITCODE -ne 0) { throw "lib failed with exit $LASTEXITCODE" }
-          Write-Host "ruby.lib: $((Get-Item win-lib\ruby.lib).Length) bytes"
+          Write-Host "##[error]DIAG rubyLibBytes=[$((Get-Item win-lib\ruby.lib).Length)]"
 
       - name: Versions
         shell: pwsh
