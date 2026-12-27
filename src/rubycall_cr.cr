@@ -25,24 +25,47 @@ module RubyCall
   class BlockingQueue(T)
     def initialize
       @fds = uninitialized LibC::Int[2] # StaticArray(Int, 2)
-      raise Error.new("pipe(2) failed") if LibC.pipe(@fds) != 0
+      {% if flag?(:msvc) %}
+        # MSVC CRT: pipe(2) → _pipe(fds, size, textmode), read/write → _read/_write
+        raise Error.new("pipe(2) failed") if LibC._pipe(@fds.to_unsafe, 4096, LibC::O_BINARY | LibC::O_NOINHERIT) != 0
+      {% else %}
+        raise Error.new("pipe(2) failed") if LibC.pipe(@fds) != 0
+      {% end %}
       @items = Array(T).new
     end
 
     def push(x : T) : Nil
       @items << x
       byte = 1_u8
-      r = LibC.write(@fds[1], pointerof(byte), 1)
+      r = write_byte(@fds[1], pointerof(byte))
       raise Error.new("queue write failed") if r < 0
     end
 
     def pop : T
       byte = 0_u8
       # блокирующее чтение (EINTR-повторы)
-      while LibC.read(@fds[0], pointerof(byte), 1) < 0
+      while read_byte(@fds[0], pointerof(byte)) < 0
       end
       @items.shift
     end
+
+    {% if flag?(:msvc) %}
+      private def read_byte(fd, buf)
+        LibC._read(fd, buf, 1)
+      end
+
+      private def write_byte(fd, buf)
+        LibC._write(fd, buf, 1)
+      end
+    {% else %}
+      private def read_byte(fd, buf)
+        LibC.read(fd, buf, 1)
+      end
+
+      private def write_byte(fd, buf)
+        LibC.write(fd, buf, 1)
+      end
+    {% end %}
   end
 
   @@queue = BlockingQueue(Proc(RbResult)).new

@@ -1,5 +1,7 @@
 # rubycall.cr
 
+[![CI](https://github.com/OrelSokolov/rubycall.cr/actions/workflows/ci.yml/badge.svg)](https://github.com/OrelSokolov/rubycall.cr/actions/workflows/ci.yml)
+
 **RubyCall** — calling MRI Ruby from Crystal, in-process over **libruby**
 (the Ruby C API). It mirrors `pycall.cr` (a port of the pycall gem):
 there Python is embedded via libpython, here Ruby is embedded via
@@ -111,3 +113,12 @@ cd rubycall.cr && crystal run examples/smoke.cr
 The suite runs the full oracle (`oracle/expected.yml`, recorded with
 `/usr/bin/ruby`) plus stress: 8 fibers × 100 iterations on a shared
 array and parallel `with_block` blocks from 4 fibers.
+
+### CI
+
+`.github/workflows/ci.yml` runs the same specs and `examples/smoke.cr` on
+`ubuntu-latest`, `macos-latest` and `windows-latest` (Crystal `latest`,
+Ruby pinned to 3.3.8 because the oracle records `ruby.version`). Unix
+links libruby through `pkg-config "ruby"`; Windows uses the MSVC build
+of Crystal and generates `ruby.lib` from RubyInstaller's
+`x64-ucrt-ruby330.dll` (see comments in the workflow).

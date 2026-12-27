@@ -1,0 +1,130 @@
+# CI: сборка и тесты rubycall.cr на Linux / macOS / Windows.
+#
+# Oracle-спеки прибиты к Ruby 3.3.8 (oracle/expected.yml: ruby.version),
+# поэтому Ruby на всех ОС ставится ровно этой версии через ruby/setup-ruby.
+#
+# Unix: libruby линкуется через pkg-config "ruby" (как в src). Сборки
+# setup-ruby кладут pkg-config-файл как ruby-3.3.pc, поэтому генерируем
+# shim ruby.pc с `Requires: ruby-3.3` и добавляем его в PKG_CONFIG_PATH.
+#
+# Windows: официальный Crystal — MSVC-сборка (>= 1.22), pkg_config там
+# игнорируется, линковщику нужен ruby.lib. RubyInstaller (mingw) его не
+# поставляет — импорт-библиотека генерируется из x64-ucrt-ruby330.dll
+# через dumpbin /exports + lib /def и подкладывается через CRYSTAL_LIBRARY_PATH.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+jobs:
+  test-unix:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3.8"
+
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      - name: pkg-config shim for libruby (ruby.pc -> ruby-3.3.pc)
+        run: |
+          libdir="$(ruby -rbconfig -e 'print RbConfig::CONFIG["libdir"]')"
+          mkdir -p "$RUNNER_TEMP/pkgconfig"
+          {
+            echo "libdir=$libdir"
+            cat <<'EOF'
+          Name: Ruby
+          Description: Ruby (CI shim: upstream installs ruby-3.3.pc)
+          Version: 3.3.8
+          Requires: ruby-3.3
+          Libs: -L${libdir}
+          EOF
+          } > "$RUNNER_TEMP/pkgconfig/ruby.pc"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/pkgconfig:$libdir/pkgconfig" >> "$GITHUB_ENV"
+
+      - name: Versions
+        run: |
+          crystal --version
+          ruby --version
+          pkg-config --libs ruby
+
+      - name: Specs
+        run: crystal spec
+
+      - name: Smoke example
+        run: crystal run examples/smoke.cr
+
+  test-windows:
+    name: Test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.3.8"
+
+      # Windows-сборки Crystal — MSVC, появляются начиная с 1.22
+      - uses: crystal-lang/install-crystal@v1
+        with:
+          crystal: latest
+
+      # dumpbin / lib для генерации импорт-библиотеки
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Import library ruby.lib from libruby DLL
+        shell: pwsh
+        run: |
+          $bindir = ruby -rbconfig -e "print RbConfig::CONFIG['bindir']"
+          $dll = Get-ChildItem "$bindir\x64-ucrt-ruby*.dll" | Select-Object -First 1
+          if (-not $dll) { throw "libruby DLL not found in $bindir" }
+
+          $names = dumpbin /exports $dll.FullName | ForEach-Object {
+            if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)\s*$') { $Matches[1] }
+          }
+          if (-not $names) { throw "no exports parsed from $($dll.FullName)" }
+
+          # rb_c*/rb_m*/rb_e* — глобальные VALUE (данные), остальное — функции;
+          # без DATA линковщик считает адрес импортом кода и читает мусор.
+          $def = @("LIBRARY $($dll.BaseName)", "EXPORTS") +
+                 ($names | ForEach-Object { if ($_ -match '^rb_[cme]_?[A-Z]') { "$_ DATA" } else { $_ } })
+          Set-Content -Path ruby.def -Value $def -Encoding ascii
+
+          New-Item -ItemType Directory -Force win-lib | Out-Null
+          lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib
+
+      - name: Versions
+        shell: pwsh
+        run: |
+          crystal --version
+          ruby --version
+          Add-Content $env:GITHUB_ENV "CRYSTAL_LIBRARY_PATH=$PWD\win-lib"
+
+      - name: Specs
+        run: crystal spec
+
+      - name: Smoke example
+        run: crystal run examples/smoke.cr
