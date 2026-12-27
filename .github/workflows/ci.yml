@@ -157,7 +157,11 @@ jobs:
         run: |
           crystal --version
           ruby --version
-          Add-Content $env:GITHUB_ENV "CRYSTAL_LIBRARY_PATH=$PWD\win-lib"
+          # CRYSTAL_LIBRARY_PATH replaces crystal's baked library path
+          # ($ORIGIN\lib in the dist), so keep it and prepend win-lib:
+          # the dist lib dir carries gc.lib / pcre2-8.lib / iconv.lib.
+          $distlib = (crystal env CRYSTAL_LIBRARY_PATH)
+          Add-Content $env:GITHUB_ENV "CRYSTAL_LIBRARY_PATH=$PWD\win-lib;$distlib"
 
       - name: Specs
         shell: pwsh
