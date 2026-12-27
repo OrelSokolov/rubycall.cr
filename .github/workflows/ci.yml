@@ -134,14 +134,22 @@ jobs:
 
           # rb_c*/rb_m*/rb_e* are global VALUEs (data); the rest are functions.
           # Without DATA the linker treats their address as a code import.
+          # Names that are not plain C identifiers must be quoted in .def.
           $def = @("LIBRARY $($dll.BaseName)", "EXPORTS") +
-                 ($names | ForEach-Object { if ($_ -match '^rb_[cme]_?[A-Z]') { "$_ DATA" } else { $_ } })
+                 ($names | ForEach-Object {
+                   $q = if ($_ -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { '"' + $_ + '"' } else { $_ }
+                   if ($_ -match '^rb_[cme]_?[A-Z]') { "$q DATA" } else { $q }
+                 })
           Set-Content -Path ruby.def -Value $def -Encoding ascii
 
           New-Item -ItemType Directory -Force win-lib | Out-Null
-          lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib
-          Write-Host "##[error]DIAG libExit=[$LASTEXITCODE]"
-          if ($LASTEXITCODE -ne 0) { throw "lib failed with exit $LASTEXITCODE" }
+          $libOut = lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib 2>&1
+          $libExit = $LASTEXITCODE
+          Write-Host "##[error]DIAG libExit=[$libExit]"
+          if ($libExit -ne 0) {
+            ($libOut | Select-Object -First 20) | ForEach-Object { Write-Host "##[error]LIB: $_" }
+            throw "lib failed with exit $libExit"
+          }
           Write-Host "##[error]DIAG rubyLibBytes=[$((Get-Item win-lib\ruby.lib).Length)]"
 
       - name: Versions
