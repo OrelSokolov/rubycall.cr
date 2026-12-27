@@ -118,7 +118,9 @@ array and parallel `with_block` blocks from 4 fibers.
 
 `.github/workflows/ci.yml` runs the same specs and `examples/smoke.cr` on
 `ubuntu-latest`, `macos-latest` and `windows-latest` (Crystal `latest`,
-Ruby pinned to 3.3.8 because the oracle records `ruby.version`). Unix
-links libruby through `pkg-config "ruby"`; Windows uses the MSVC build
-of Crystal and generates `ruby.lib` from RubyInstaller's
+Ruby pinned to the 3.3 series — fresh runner images only carry the latest
+patch of each series, so an exact `3.3.8` pin 404s there; the suite checks
+the linked libruby version against the environment rather than against the
+oracle snapshot). Unix links libruby through `pkg-config "ruby"`; Windows
+uses the MSVC build of Crystal and generates `ruby.lib` from RubyInstaller's
 `x64-ucrt-ruby330.dll` (see comments in the workflow).

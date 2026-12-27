@@ -1,6 +1,9 @@
 # Oracle spec: порт обязан воспроизвести oracle/expected.yml — значения
-# сняты с настоящего Ruby 3.3.8 (/usr/bin/ruby, libruby из pkg-config "ruby")
-# в том же окружении.
+# сняты с настоящего libruby (pkg-config "ruby") в том же окружении.
+# Строка `ruby.version` в файле — снимок окружения, на котором снимался
+# оракул; актуальная версия линкованной libruby сверяется с окружением
+# напрямую (expected_libruby_version), иначе спека ломается при любом
+# обновлении Ruby (патчи 3.3.x, homebrew 4.x и т.д.).
 
 require "spec"
 require "../src/rubycall_cr"
@@ -20,12 +23,21 @@ def check(id, value)
   (EXPECTED[id]? || "MISSING #{id}").should eq value.to_s
 end
 
+# Версия линкованной libruby сверяется с ruby из окружения: setup-ruby
+# (CI) или homebrew (локально) ставят первым в PATH именно тот Ruby, чья
+# libruby линкуется. pkg-config "ruby" тут недостаточно надёжен: модуль
+# может не находиться (например, brew не линкует pkgconfig), хотя сборка
+# через @[Link(pkg_config:)] работает и без него (fallback на -lruby).
+def expected_libruby_version : String
+  `ruby -e 'print RUBY_VERSION'`.strip
+end
+
 describe "RubyCall oracle" do
   math = RubyCall.import("Math").as(RubyCall::RWrap)
   main = RubyCall.eval("self").as(RubyCall::RWrap)
 
   it "version" do
-    check("ruby.version", RubyCall.ruby_version)
+    RubyCall.ruby_version.should eq(expected_libruby_version)
   end
 
   it "module calls (method_missing) и константа" do

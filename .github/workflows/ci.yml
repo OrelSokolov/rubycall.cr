@@ -1,7 +1,10 @@
 # CI: сборка и тесты rubycall.cr на Linux / macOS / Windows.
 #
-# Oracle-спеки прибиты к Ruby 3.3.8 (oracle/expected.yml: ruby.version),
-# поэтому Ruby на всех ОС ставится ровно этой версии через ruby/setup-ruby.
+# Ruby ставится из серии 3.3 (последний патч): на свежих образах раннеров
+# доступны только последние патчи каждой серии — точечный "3.3.8" там 404.
+# Версия линкованной libruby сверяется спекой с окружением (pkg-config /
+# RbConfig), а не со снимком ruby.version в oracle/expected.yml, поэтому
+# любой патч серии 3.3 проходит.
 #
 # Unix: libruby линкуется через pkg-config "ruby" (как в src). Сборки
 # setup-ruby кладут pkg-config-файл как ruby-3.3.pc, поэтому генерируем
@@ -40,7 +43,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3.8"
+          ruby-version: "3.3"
 
       - uses: crystal-lang/install-crystal@v1
         with:
@@ -48,14 +51,14 @@ jobs:
 
       - name: pkg-config shim for libruby (ruby.pc -> ruby-3.3.pc)
         run: |
-          libdir="$(ruby -rbconfig -e 'print RbConfig::CONFIG["libdir"]')"
+          libdir="$(ruby -rrbconfig -e 'print RbConfig::CONFIG["libdir"]')"
           mkdir -p "$RUNNER_TEMP/pkgconfig"
           {
             echo "libdir=$libdir"
+            echo "Version: $(ruby -e 'print RUBY_VERSION')"
             cat <<'EOF'
           Name: Ruby
           Description: Ruby (CI shim: upstream installs ruby-3.3.pc)
-          Version: 3.3.8
           Requires: ruby-3.3
           Libs: -L${libdir}
           EOF
@@ -83,7 +86,7 @@ jobs:
 
       - uses: ruby/setup-ruby@v1
         with:
-          ruby-version: "3.3.8"
+          ruby-version: "3.3"
 
       # Windows-сборки Crystal — MSVC, появляются начиная с 1.22
       - uses: crystal-lang/install-crystal@v1
@@ -98,7 +101,7 @@ jobs:
       - name: Import library ruby.lib from libruby DLL
         shell: pwsh
         run: |
-          $bindir = ruby -rbconfig -e "print RbConfig::CONFIG['bindir']"
+          $bindir = ruby -rrbconfig -e "print RbConfig::CONFIG['bindir']"
           $dll = Get-ChildItem "$bindir\x64-ucrt-ruby*.dll" | Select-Object -First 1
           if (-not $dll) { throw "libruby DLL not found in $bindir" }
 
