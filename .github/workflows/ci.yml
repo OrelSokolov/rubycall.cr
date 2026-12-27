@@ -103,16 +103,17 @@ jobs:
         run: |
           # Diagnostics are emitted as ##[error] lines: GitHub turns them
           # into run annotations (visible without login), so a failure is
-          # diagnosable from the run summary alone.
+          # diagnosable from the run summary alone. Keep the count low:
+          # GH caps error annotations per job.
           $rubyExe = $null
           try { $rubyExe = (Get-Command ruby -ErrorAction Stop).Source } catch {}
-          Write-Host "##[error]DIAG ruby=[$rubyExe] PATH=[$env:PATH]"
-          if (-not $rubyExe) { throw "ruby not found on PATH" }
-
+          if (-not $rubyExe) {
+            Write-Host "##[error]DIAG ruby not on PATH"
+            throw "ruby not found on PATH"
+          }
           $bindir = Split-Path $rubyExe -Parent
           $dll = Get-ChildItem -Path $bindir -Filter "x64-ucrt-ruby*.dll" -ErrorAction SilentlyContinue |
             Select-Object -First 1
-          Write-Host "##[error]DIAG bindir=[$bindir] dll=[$($dll.FullName)]"
           if (-not $dll) {
             $listing = (Get-ChildItem -Path $bindir -Filter *.dll -ErrorAction SilentlyContinue |
               ForEach-Object { $_.Name }) -join ", "
@@ -125,7 +126,6 @@ jobs:
           $names = $dump | ForEach-Object {
             if ($_ -match '^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\S+)\s*$') { $Matches[1] }
           }
-          Write-Host "##[error]DIAG dumpbinExit=[$dumpExit] exports=[$(@($names).Count)]"
           if ($dumpExit -ne 0) {
             ($dump | Select-Object -First 40) | ForEach-Object { Write-Host $_ }
             throw "dumpbin failed with exit $dumpExit"
@@ -147,12 +147,11 @@ jobs:
           New-Item -ItemType Directory -Force win-lib | Out-Null
           $libOut = lib /nologo /def:ruby.def /machine:x64 /out:win-lib\ruby.lib 2>&1
           $libExit = $LASTEXITCODE
-          Write-Host "##[error]DIAG libExit=[$libExit]"
           if ($libExit -ne 0) {
             ($libOut | Select-Object -First 20) | ForEach-Object { Write-Host "##[error]LIB: $_" }
             throw "lib failed with exit $libExit"
           }
-          Write-Host "##[error]DIAG rubyLibBytes=[$((Get-Item win-lib\ruby.lib).Length)]"
+          Write-Host "##[error]DIAG import-lib ok: $($dll.Name), $($names.Count) exports, ruby.lib $((Get-Item win-lib\ruby.lib).Length) bytes"
 
       - name: Versions
         shell: pwsh
@@ -171,9 +170,9 @@ jobs:
           $out = crystal spec 2>&1
           $code = $LASTEXITCODE
           if ($code -ne 0) {
-            ($out | Where-Object { "$_" -match '(?i)error|undefined|FAILED|Failure|Expected' } |
-              Select-Object -First 12) | ForEach-Object { Write-Host "##[error]SPEC: $_" }
-            ($out | Select-Object -Last 10) | ForEach-Object { Write-Host "##[error]SPEC-TAIL: $_" }
+            ($out | Select-Object -First 10) | ForEach-Object { Write-Host "##[error]SPECHEAD: $_" }
+            ($out | Where-Object { "$_" -match '(?i)unhandled|exception|error' } |
+              Select-Object -First 4) | ForEach-Object { Write-Host "##[error]SPEC: $_" }
           }
           exit $code
 
