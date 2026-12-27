@@ -160,7 +160,23 @@ jobs:
           Add-Content $env:GITHUB_ENV "CRYSTAL_LIBRARY_PATH=$PWD\win-lib"
 
       - name: Specs
-        run: crystal spec
+        shell: pwsh
+        run: |
+          $out = crystal spec 2>&1
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            ($out | Where-Object { "$_" -match '(?i)error|undefined|FAILED|Failure|Expected' } |
+              Select-Object -First 12) | ForEach-Object { Write-Host "##[error]SPEC: $_" }
+            ($out | Select-Object -Last 10) | ForEach-Object { Write-Host "##[error]SPEC-TAIL: $_" }
+          }
+          exit $code
 
       - name: Smoke example
-        run: crystal run examples/smoke.cr
+        shell: pwsh
+        run: |
+          $out = crystal run examples/smoke.cr 2>&1
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            ($out | Select-Object -First 12) | ForEach-Object { Write-Host "##[error]SMOKE: $_" }
+          }
+          exit $code
