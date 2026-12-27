@@ -134,11 +134,13 @@ jobs:
 
           # rb_c*/rb_m*/rb_e* are global VALUEs (data); the rest are functions.
           # Without DATA the linker treats their address as a code import.
-          # Names that are not plain C identifiers must be quoted in .def.
+          # -cmatch: pwsh -match is case-insensitive by default, which would
+          # also DATA-mark rb_errinfo/rb_eval_*/rb_exc_* etc. (549 instead
+          # of 112 symbols) and break plain-name references to them.
           $def = @("LIBRARY $($dll.BaseName)", "EXPORTS") +
                  ($names | ForEach-Object {
                    $q = if ($_ -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { '"' + $_ + '"' } else { $_ }
-                   if ($_ -match '^rb_[cme]_?[A-Z]') { "$q DATA" } else { $q }
+                   if ($_ -cmatch '^rb_[cme]_?[A-Z]') { "$q DATA" } else { $q }
                  })
           Set-Content -Path ruby.def -Value $def -Encoding ascii
 
