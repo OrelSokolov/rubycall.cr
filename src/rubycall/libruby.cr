@@ -8,6 +8,12 @@ lib LibRuby
   alias Id = UInt64    # ID
 
   # --- встраивание ---------------------------------------------------------
+  # Windows: то же, что main() у ruby.exe перед ruby_init. Находит таблицу
+  # __pioinfo в ucrtbase (set_pioinfo_extra), готовит stdio/сокеты; без него
+  # rb_w32_isatty при Init_IO читает NULL -> C0000005 по адресу 0x0.
+  {% if flag?(:windows) %}
+    fun rb_w32_sysinit(argc : Int32*, argv : UInt8***)
+  {% end %}
   fun ruby_init_stack(addr : Value*)  # пометить стек main-треда для GC
   fun ruby_init
   fun ruby_script(name : UInt8*)

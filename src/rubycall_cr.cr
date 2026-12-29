@@ -155,6 +155,14 @@ module RubyCall
 
   # На воркере: стек воркера = main-стек Ruby; снимок qnil/qtrue/qfalse.
   def self.do_init : Nil
+    {% if flag?(:windows) %}
+      # rb_w32_sysinit обязателен до ruby_init (его вызывает main() ruby.exe):
+      # находит __pioinfo в ucrtbase, иначе Init_IO падает в rb_w32_isatty.
+      # argv пересобирается из GetCommandLineW и дальше не используется.
+      argc = 0_i32
+      argv = Pointer(Pointer(UInt8)).null
+      LibRuby.rb_w32_sysinit(pointerof(argc), pointerof(argv))
+    {% end %}
     dummy = uninitialized LibRuby::Value
     LibRuby.ruby_init_stack(pointerof(dummy))
     LibRuby.ruby_init()
