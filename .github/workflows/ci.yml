@@ -131,6 +131,17 @@ jobs:
             throw "dumpbin failed with exit $dumpExit"
           }
           if (-not $names) { throw "no exports parsed from $($dll.FullName)" }
+          $total = $names.Count
+
+          # libruby exports its Win32/CRT wrappers under the plain names:
+          # win32/mkexports.rb turns `#define Sleep(msec) rb_w32_Sleep(msec)`
+          # from win32.h into a `Sleep=rb_w32_Sleep` export (same for read,
+          # write, close, getenv, select, socket, ...). Imported into the spec
+          # binary, these hijack the LibC.* calls of Crystal's runtime:
+          # rb_w32_Sleep does GET_THREAD(), NULL on a non-Ruby thread ->
+          # C0000005 at 0x38 inside "Sleep" in x64-ucrt-ruby330.dll.
+          # Keep only rb_* / ruby_* -- everything src/rubycall/libruby.cr binds.
+          $names = $names | Where-Object { $_ -cmatch '^(rb_|ruby_)' }
 
           # rb_c*/rb_m*/rb_e* are global VALUEs (data); the rest are functions.
           # Without DATA the linker treats their address as a code import.
@@ -151,7 +162,7 @@ jobs:
             ($libOut | Select-Object -First 20) | ForEach-Object { Write-Host "##[error]LIB: $_" }
             throw "lib failed with exit $libExit"
           }
-          Write-Host "##[error]DIAG import-lib ok: $($dll.Name), $($names.Count) exports, ruby.lib $((Get-Item win-lib\ruby.lib).Length) bytes"
+          Write-Host "##[error]DIAG import-lib ok: $($dll.Name), $($names.Count) of $total exports, ruby.lib $((Get-Item win-lib\ruby.lib).Length) bytes"
 
       - name: Versions
         shell: pwsh
